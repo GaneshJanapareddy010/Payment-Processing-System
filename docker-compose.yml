@@ -1,0 +1,71 @@
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: payment-processor-db
+    environment:
+      POSTGRES_DB: paymentdb
+      POSTGRES_USER: paymentuser
+      POSTGRES_PASSWORD: paymentpass
+      PGDATA: /var/lib/postgresql/data/pgdata
+    ports:
+      - "5433:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U paymentuser -d paymentdb"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+    networks:
+      - payment-network
+
+  # Payment Processing Application
+  payment-processor:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: payment-processor-app
+    environment:
+      # Database Configuration
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/paymentdb
+      SPRING_DATASOURCE_USERNAME: paymentuser
+      SPRING_DATASOURCE_PASSWORD: paymentpass
+
+      # Authorize.Net Configuration (Set these via .env file or environment variables)
+      # Default values provided - override via .env file for security
+      AUTHORIZE_NET_API_LOGIN_ID: ${AUTHORIZE_NET_API_LOGIN_ID:-7h7A6gqM648n}
+      AUTHORIZE_NET_TRANSACTION_KEY: ${AUTHORIZE_NET_TRANSACTION_KEY:-7ShUJ9Z834dvWa6Q}
+      AUTHORIZE_NET_ENVIRONMENT: sandbox
+      
+      # JWT Configuration
+      # Default secret generated - override via .env file or environment variable for production
+      JWT_SECRET: ${JWT_SECRET:-pw/5EZ/nXGSFryWu35ZgBshTr/k20if6XhRX0MC65KQ=}
+      JWT_EXPIRATION: 3600000
+      
+      # Application Configuration
+      SERVER_PORT: 8080
+      SPRING_PROFILES_ACTIVE: prod
+      LOGGING_LEVEL_COM_PAYMENT_PROCESSOR: INFO
+    ports:
+      - "8080:8080"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - payment-network
+    restart: unless-stopped
+    healthcheck:
+      test: ["CMD-SHELL", "wget --no-verbose --tries=1 --spider http://localhost:8080/actuator/health || exit 1"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 60s
+
+networks:
+  payment-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+    driver: local

@@ -1,0 +1,652 @@
+openapi: 3.0.3
+info:
+  title: Payment Processing System API
+  description: |
+    RESTful API for payment processing with Authorize.Net integration.
+    This API supports purchase, authorization, capture, cancellation, and refund operations.
+    
+    **Authentication:**
+    All payment endpoints require JWT authentication. Obtain a token by calling the `/api/auth/login` endpoint.
+    
+    **Base URL:**
+    - Development: `http://localhost:8080`
+    - Production: `https://your-domain.com`
+  version: 1.0.0
+  contact:
+    name: Payment Processing System
+    email: support@example.com
+
+servers:
+  - url: http://localhost:8080
+    description: Development server
+  - url: https://api.example.com
+    description: Production server
+
+tags:
+  - name: Authentication
+    description: User authentication endpoints
+  - name: Payments
+    description: Payment processing operations
+
+paths:
+  /api/auth/login:
+    post:
+      tags:
+        - Authentication
+      summary: Authenticate user and get JWT token
+      description: |
+        Authenticates a user and returns a JWT token for accessing protected endpoints.
+        For demo purposes, any username/password combination is accepted.
+      operationId: login
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+            example:
+              username: testuser
+              password: password
+      responses:
+        '200':
+          description: Authentication successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LoginResponse'
+              example:
+                token: eyJhbGciOiJIUzUxMiJ9.eyJzdWIiOiJ0ZXN0dXNlciIsImlhdCI6MTY0MjI1NjAwMCwiZXhwIjoxNjQyMjU5NjAwfQ.example
+                type: Bearer
+                username: testuser
+        '401':
+          description: Authentication failed
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/payments/purchase:
+    post:
+      tags:
+        - Payments
+      summary: Process a purchase (authorize and capture in one step)
+      description: |
+        Processes a payment by authorizing and capturing the transaction in a single step.
+        This is the simplest payment flow for immediate payment processing.
+      operationId: purchase
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRequest'
+            example:
+              amount: 100.00
+              currency: USD
+              cardNumber: "4111111111111111"
+              expirationDate: "2026-12"
+              cvv: "123"
+              cardholderName: John Doe
+              billingAddress: 123 Main St
+              billingCity: New York
+              billingState: NY
+              billingZip: "10001"
+              billingCountry: US
+      responses:
+        '201':
+          description: Purchase successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+              example:
+                transactionId: "550e8400-e29b-41d4-a716-446655440000"
+                orderId: "660e8400-e29b-41d4-a716-446655440001"
+                orderNumber: "ORD-1234567890-ABC12345"
+                gatewayTransactionId: "60000000001"
+                status: COMPLETED
+                orderStatus: COMPLETED
+                amount: 100.00
+                currency: USD
+                message: Transaction approved
+                timestamp: "2024-01-15T10:30:00"
+        '400':
+          description: Bad request - validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized - invalid or missing JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: Bad gateway - Authorize.Net API error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/payments/authorize:
+    post:
+      tags:
+        - Payments
+      summary: Authorize a payment (two-step flow - step 1)
+      description: |
+        Authorizes a payment without capturing it. This is the first step in a two-step payment flow.
+        The authorized transaction must be captured later using the `/api/payments/capture` endpoint.
+      operationId: authorize
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/PaymentRequest'
+            example:
+              amount: 100.00
+              currency: USD
+              cardNumber: "4111111111111111"
+              expirationDate: "2026-12"
+              cvv: "123"
+              cardholderName: John Doe
+      responses:
+        '201':
+          description: Authorization successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+              example:
+                transactionId: "550e8400-e29b-41d4-a716-446655440000"
+                orderId: "660e8400-e29b-41d4-a716-446655440001"
+                orderNumber: "ORD-1234567890-ABC12345"
+                gatewayTransactionId: "60000000001"
+                status: AUTHORIZED
+                orderStatus: AUTHORIZED
+                amount: 100.00
+                currency: USD
+                message: Transaction authorized
+                timestamp: "2024-01-15T10:30:00"
+        '400':
+          description: Bad request - validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized - invalid or missing JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: Bad gateway - Authorize.Net API error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/payments/capture:
+    post:
+      tags:
+        - Payments
+      summary: Capture a previously authorized payment (two-step flow - step 2)
+      description: |
+        Captures a previously authorized transaction. This is the second step in a two-step payment flow.
+        The transaction must be in AUTHORIZED state to be captured.
+      operationId: capture
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CaptureRequest'
+            example:
+              transactionId: "550e8400-e29b-41d4-a716-446655440000"
+              currency: USD
+      responses:
+        '200':
+          description: Capture successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+              example:
+                transactionId: "770e8400-e29b-41d4-a716-446655440002"
+                orderId: "660e8400-e29b-41d4-a716-446655440001"
+                orderNumber: "ORD-1234567890-ABC12345"
+                gatewayTransactionId: "60000000002"
+                status: COMPLETED
+                orderStatus: COMPLETED
+                amount: 100.00
+                currency: USD
+                message: Capture successful
+                timestamp: "2024-01-15T10:35:00"
+        '400':
+          description: Bad request - invalid transaction state or validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                timestamp: "2024-01-15T10:35:00"
+                status: 400
+                error: "Invalid Transaction State"
+                message: "Transaction must be in AUTHORIZED state to capture. Current status: COMPLETED"
+                path: "/api/payments/capture"
+                errorCode: "INVALID_STATE"
+        '401':
+          description: Unauthorized - invalid or missing JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Transaction not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: Bad gateway - Authorize.Net API error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/payments/cancel:
+    post:
+      tags:
+        - Payments
+      summary: Cancel a previously authorized payment
+      description: |
+        Cancels (voids) a previously authorized transaction before it is captured.
+        The transaction must be in AUTHORIZED state to be cancelled.
+      operationId: cancel
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CancelRequest'
+            example:
+              transactionId: "550e8400-e29b-41d4-a716-446655440000"
+      responses:
+        '200':
+          description: Cancel successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+              example:
+                transactionId: "880e8400-e29b-41d4-a716-446655440003"
+                orderId: "660e8400-e29b-41d4-a716-446655440001"
+                orderNumber: "ORD-1234567890-ABC12345"
+                gatewayTransactionId: "60000000003"
+                status: COMPLETED
+                orderStatus: CANCELLED
+                amount: 100.00
+                currency: USD
+                message: Cancel successful
+                timestamp: "2024-01-15T10:40:00"
+        '400':
+          description: Bad request - invalid transaction state or validation error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '401':
+          description: Unauthorized - invalid or missing JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Transaction not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: Bad gateway - Authorize.Net API error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+  /api/payments/refund:
+    post:
+      tags:
+        - Payments
+      summary: Refund a completed payment (full or partial)
+      description: |
+        Processes a refund for a previously completed transaction (PURCHASE or CAPTURE).
+        - If `amount` is provided, processes a partial refund
+        - If `amount` is omitted, processes a full refund
+        - If `currency` is omitted, the original transaction currency is used
+        - Multiple partial refunds are allowed as long as total doesn't exceed original amount
+      operationId: refund
+      security:
+        - bearerAuth: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RefundRequest'
+            examples:
+              fullRefund:
+                summary: Full refund (currency omitted -> uses original transaction currency)
+                value:
+                  transactionId: "550e8400-e29b-41d4-a716-446655440000"
+              partialRefund:
+                summary: Partial refund with explicit currency
+                value:
+                  transactionId: "550e8400-e29b-41d4-a716-446655440000"
+                  amount: 50.00
+                  currency: USD
+      responses:
+        '200':
+          description: Refund successful
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PaymentResponse'
+              example:
+                transactionId: "990e8400-e29b-41d4-a716-446655440004"
+                orderId: "660e8400-e29b-41d4-a716-446655440001"
+                orderNumber: "ORD-1234567890-ABC12345"
+                gatewayTransactionId: "60000000004"
+                status: COMPLETED
+                orderStatus: PARTIALLY_REFUNDED
+                amount: 50.00
+                currency: USD
+                message: Refund successful
+                timestamp: "2024-01-15T10:45:00"
+        '400':
+          description: Bad request - invalid transaction state, validation error, or refund amount exceeds original
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+              example:
+                timestamp: "2024-01-15T10:45:00"
+                status: 400
+                error: "Validation Error"
+                message: "Refund amount cannot exceed original transaction amount. Original: 100.00, Refund: 150.00"
+                path: "/api/payments/refund"
+                errorCode: "VALIDATION_ERROR"
+        '401':
+          description: Unauthorized - invalid or missing JWT token
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '404':
+          description: Transaction not found
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+        '502':
+          description: Bad gateway - Authorize.Net API error
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorResponse'
+
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+      description: JWT token obtained from /api/auth/login endpoint
+
+  schemas:
+    LoginRequest:
+      type: object
+      required:
+        - username
+        - password
+      properties:
+        username:
+          type: string
+          description: Username for authentication
+          example: testuser
+        password:
+          type: string
+          format: password
+          description: Password for authentication
+          example: password
+
+    LoginResponse:
+      type: object
+      properties:
+        token:
+          type: string
+          description: JWT token for authentication
+          example: eyJhbGciOiJIUzUxMiJ9.eyJzdWIiOiJ0ZXN0dXNlciIsImlhdCI6MTY0MjI1NjAwMCwiZXhwIjoxNjQyMjU5NjAwfQ.example
+        type:
+          type: string
+          description: Token type
+          example: Bearer
+        username:
+          type: string
+          description: Authenticated username
+          example: testuser
+
+    PaymentRequest:
+      type: object
+      required:
+        - amount
+        - cardNumber
+        - expirationDate
+        - cvv
+      properties:
+        amount:
+          type: number
+          format: decimal
+          minimum: 0.01
+          description: Payment amount
+          example: 100.00
+        currency:
+          type: string
+          default: USD
+          description: Currency code (ISO 4217)
+          example: USD
+        cardNumber:
+          type: string
+          description: Credit card number
+          example: "4111111111111111"
+        expirationDate:
+          type: string
+          description: "Card expiration date (format: MM/YY or MM/YYYY)"
+          example: "2026-12"
+        cvv:
+          type: string
+          description: Card verification value
+          example: "123"
+        cardholderName:
+          type: string
+          description: Name on the card
+          example: John Doe
+        billingAddress:
+          type: string
+          description: Billing street address
+          example: 123 Main St
+        billingCity:
+          type: string
+          description: Billing city
+          example: New York
+        billingState:
+          type: string
+          description: Billing state or province
+          example: NY
+        billingZip:
+          type: string
+          description: Billing postal code
+          example: "10001"
+        billingCountry:
+          type: string
+          default: US
+          description: Billing country code (ISO 3166-1 alpha-2)
+          example: US
+
+    CaptureRequest:
+      type: object
+      required:
+        - transactionId
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+          description: UUID of the previously authorized transaction
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        currency:
+          type: string
+          default: USD
+          description: Currency code (ISO 4217)
+          example: USD
+
+    CancelRequest:
+      type: object
+      required:
+        - transactionId
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+          description: UUID of the previously authorized transaction to cancel
+          example: "550e8400-e29b-41d4-a716-446655440000"
+
+    RefundRequest:
+      type: object
+      required:
+        - transactionId
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+          description: UUID of the completed transaction (PURCHASE or CAPTURE) to refund
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        amount:
+          type: number
+          format: decimal
+          minimum: 0.01
+          description: Refund amount (optional - omit for full refund)
+          example: 50.00
+        currency:
+          type: string
+          default: USD
+          description: Currency code (ISO 4217). Optional; if omitted, original transaction currency is used.
+          example: USD
+
+    PaymentResponse:
+      type: object
+      properties:
+        transactionId:
+          type: string
+          format: uuid
+          description: Internal transaction UUID
+          example: "550e8400-e29b-41d4-a716-446655440000"
+        orderId:
+          type: string
+          format: uuid
+          description: Order UUID
+          example: "660e8400-e29b-41d4-a716-446655440001"
+        orderNumber:
+          type: string
+          description: Human-readable order number
+          example: "ORD-1234567890-ABC12345"
+        gatewayTransactionId:
+          type: string
+          description: Authorize.Net transaction ID
+          example: "60000000001"
+        status:
+          type: string
+          enum:
+            - PENDING
+            - AUTHORIZED
+            - COMPLETED
+            - CAPTURED
+            - CANCELLED
+            - FAILED
+          description: Transaction status
+          example: COMPLETED
+        orderStatus:
+          type: string
+          enum:
+            - PENDING
+            - AUTHORIZED
+            - COMPLETED
+            - FAILED
+            - CANCELLED
+            - PARTIALLY_REFUNDED
+            - REFUNDED
+          description: Order status
+          example: COMPLETED
+        amount:
+          type: number
+          format: decimal
+          description: Transaction amount
+          example: 100.00
+        currency:
+          type: string
+          description: Currency code
+          example: USD
+        message:
+          type: string
+          description: Response message from payment gateway
+          example: Transaction approved
+        timestamp:
+          type: string
+          format: date-time
+          description: Transaction timestamp
+          example: "2024-01-15T10:30:00"
+
+    ErrorResponse:
+      type: object
+      properties:
+        timestamp:
+          type: string
+          format: date-time
+          description: Error timestamp
+          example: "2024-01-15T10:30:00"
+        status:
+          type: integer
+          description: HTTP status code
+          example: 400
+        error:
+          type: string
+          description: Error type
+          example: "Invalid Transaction State"
+        message:
+          type: string
+          description: Detailed error message
+          example: "Transaction must be in AUTHORIZED state to capture. Current status: COMPLETED"
+        path:
+          type: string
+          description: API endpoint path
+          example: "/api/payments/capture"
+        errorCode:
+          type: string
+          description: Application-specific error code
+          example: "INVALID_STATE"
+        transactionId:
+          type: string
+          format: uuid
+          nullable: true
+          description: Transaction ID if applicable
+          example: "550e8400-e29b-41d4-a716-446655440000"
+
